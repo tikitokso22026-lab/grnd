@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://android.com">
+<!DOCTYPE manifest [
+  <!ENTITY ns "http://schemas">
+  <!ENTITY path "/apk/res/android">
+]>
+<manifest xmlns:android="&ns;.android.com&path;">
 
     <application
         android:allowBackup="true"
