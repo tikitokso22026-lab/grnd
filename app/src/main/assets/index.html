@@ -1,37 +1,724 @@
-name: Build Nur Online APK
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Nur Online RP</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+  body, html { width: 100vw; height: 100vh; overflow: hidden; background: #0f172a; font-family: sans-serif; color: #fff; }
+  canvas { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 1; display: block; }
 
-on:
-  push:
-    branches: [ "main", "master" ]
-  workflow_dispatch:
+  #loader-screen { position: fixed; inset: 0; background: radial-gradient(circle at center, #1e1b4b 0%, #090d16 100%); z-index: 200; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; }
+  .logo-title { font-size: 36px; font-weight: 900; letter-spacing: 2px; color: #f97316; margin-bottom: 6px; text-transform: uppercase; }
+  .logo-sub { font-size: 13px; color: #94a3b8; margin-bottom: 24px; }
+  .progress-wrap { width: 70%; max-width: 420px; height: 14px; background: rgba(255,255,255,0.1); border-radius: 20px; overflow: hidden; border: 1px solid rgba(255,255,255,0.2); margin-bottom: 10px; }
+  .progress-bar { width: 0%; height: 100%; background: linear-gradient(90deg, #f97316, #fbbf24); }
+  #loader-text { font-size: 12px; color: #cbd5e1; }
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+  #hud { position: fixed; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; pointer-events: none; z-index: 10; }
+  .gm-hud { background: rgba(15, 23, 42, 0.9); border-left: 4px solid #f97316; padding: 8px 14px; border-radius: 8px; pointer-events: auto; }
+  .hud-title { font-size: 13px; font-weight: 800; color: #f97316; }
+  .hud-row { font-size: 12px; margin-top: 3px; font-weight: 600; color: #e2e8f0; }
+  .money { color: #4ade80; font-weight: 800; }
+  .zone-badge { color: #38bdf8; }
+  .jail-timer { color: #ef4444; font-size: 13px; font-weight: 800; margin-top: 4px; display: none; }
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
+  .top-btns { display: flex; gap: 8px; pointer-events: auto; }
+  .btn { background: #ea580c; border: none; color: #fff; padding: 9px 14px; border-radius: 8px; font-weight: 800; font-size: 12px; cursor: pointer; text-transform: uppercase; }
+  .btn-blue { background: #1d4ed8; }
+  .btn-red { background: #b91c1c; }
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
-        with:
-          gradle-version: '8.4'
+  #spec-banner { display: none; position: fixed; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(185, 28, 28, 0.95); border: 2px solid #fca5a5; padding: 8px 16px; border-radius: 10px; z-index: 25; text-align: center; pointer-events: auto; }
+  #spec-info { font-size: 12px; font-weight: bold; margin-bottom: 5px; }
 
-      - name: Generate 100MB Base Game Package
-        run: |
-          mkdir -p app/src/main/assets
-          dd if=/dev/zero of=app/src/main/assets/base_cache.pak bs=1M count=100
+  #chat-box { position: fixed; bottom: 12px; left: 165px; width: 350px; height: 125px; background: rgba(10, 15, 25, 0.75); border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; padding: 6px; display: flex; flex-direction: column; justify-content: flex-end; pointer-events: auto; z-index: 15; }
+  #chat-messages { overflow-y: auto; font-size: 11.5px; line-height: 1.35; margin-bottom: 5px; max-height: 88px; }
+  .msg-admin { color: #f87171; font-weight: bold; }
+  .msg-punish { color: #ff4d4d; font-weight: bold; }
+  .msg-sys { color: #facc15; }
+  #chat-input-row { display: flex; gap: 4px; }
+  #chat-input { flex: 1; background: rgba(255,255,255,0.15); border: 1px solid #475569; color: #fff; padding: 5px 8px; border-radius: 5px; font-size: 12px; outline: none; }
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
+  #joy-base { position: fixed; bottom: 20px; left: 25px; width: 115px; height: 115px; background: rgba(255,255,255,0.12); border: 2px solid rgba(249, 115, 22, 0.6); border-radius: 50%; z-index: 15; touch-action: none; }
+  #joy-stick { position: absolute; top: 34px; left: 34px; width: 44px; height: 44px; background: #ea580c; border-radius: 50%; pointer-events: none; }
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Nur-Online-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+  .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.82); z-index: 60; align-items: center; justify-content: center; padding: 15px; }
+  .modal-box { background: #1e293b; border: 2px solid #f97316; width: 100%; max-width: 560px; max-height: 88vh; border-radius: 12px; padding: 16px; overflow-y: auto; }
+  .modal-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 8px; margin-bottom: 10px; }
+  .admin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .card { background: #0f172a; padding: 10px; border-radius: 8px; border: 1px solid #334155; }
+  .card h4 { font-size: 12px; color: #f97316; margin-bottom: 6px; }
+  .cmd-line { font-size: 11px; color: #cbd5e1; margin-bottom: 3px; }
+  .cmd-line b { color: #38bdf8; }
+  .a-btn { width: 100%; padding: 7px 10px; margin-bottom: 5px; border: none; border-radius: 6px; background: #334155; color: #fff; font-size: 11.5px; font-weight: bold; cursor: pointer; text-align: left; }
+  .inp-field { width: 100%; padding: 8px; background: #0f172a; border: 1px solid #475569; color: #fff; border-radius: 6px; font-size: 13px; margin-bottom: 10px; }
+
+  #ban-screen { display: none; position: fixed; inset: 0; background: rgba(15, 0, 0, 0.96); z-index: 150; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; }
+</style>
+</head>
+<body>
+
+<div id="loader-screen">
+  <div class="logo-title">NUR ONLINE RP</div>
+  <div class="logo-sub">GRAND 2D MOBILE EDITION • SERVER 01</div>
+  <div class="progress-wrap"><div class="progress-bar" id="progress-bar"></div></div>
+  <div id="loader-text">Перевірка кешу 100.0 МБ... 0%</div>
+</div>
+
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <div class="gm-hud">
+    <div class="hud-title">NUR ONLINE | <span id="p-name">Nur_Admin</span> [ID: <span id="p-id">0</span>] <span id="admin-tag" style="color:#ef4444; display:none;">[ADM LVL 5]</span></div>
+    <div class="hud-row">Готівка: <span class="money" id="p-money">$50,000</span> | HP: <span id="p-hp">100</span></div>
+    <div class="hud-row">Локація: <span class="zone-badge" id="p-zone">Центральне Місто</span></div>
+    <div class="jail-timer" id="jail-timer">ДЕМОРГАН: 0 хв</div>
+  </div>
+  <div class="top-btns">
+    <button class="btn" onclick="openAdminClick()">АДМІН МЕНЮ</button>
+  </div>
+</div>
+
+<div id="spec-banner">
+  <div id="spec-info">Стеження за гравцем</div>
+  <button class="btn btn-red" style="padding: 4px 10px; font-size: 11px;" onclick="stopSpectate()">Вийти (/spoff)</button>
+</div>
+
+<div id="chat-box">
+  <div id="chat-messages"></div>
+  <div id="chat-input-row">
+    <input type="text" id="chat-input" placeholder="Команда (/fly, /az, /sp, /jail, /ban)...">
+    <button class="btn btn-blue" style="padding: 5px 12px;" onclick="sendChat()">OK</button>
+  </div>
+</div>
+
+<div id="joy-base"><div id="joy-stick"></div></div>
+
+<div id="login-modal" class="modal-bg">
+  <div class="modal-box" style="max-width: 340px; text-align: center;">
+    <div class="modal-head">
+      <h3 style="color:#f97316; font-size:15px;">АДМІН АВТОРИЗАЦІЯ</h3>
+      <button class="btn btn-red" style="padding:3px 9px;" onclick="closeModals()">X</button>
+    </div>
+    <p style="font-size:12px; color:#cbd5e1; margin-bottom:10px;">Пароль адміністратора: <b>1234</b></p>
+    <input type="password" id="admin-pass-inp" class="inp-field" value="1234">
+    <button class="btn" style="width:100%;" onclick="confirmAdminLogin()">УВІЙТИ В АДМІНКУ</button>
+  </div>
+</div>
+
+<div id="admin-modal" class="modal-bg">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3 style="color:#f97316; font-size:15px;">NUR ONLINE — АДМІН ПАНЕЛЬ</h3>
+      <button class="btn btn-red" style="padding:3px 9px;" onclick="closeModals()">X</button>
+    </div>
+    <div class="admin-grid">
+      <div class="card">
+        <h4>КОМАНДИ В ЧАТІ:</h4>
+        <div class="cmd-line"><b>/fly</b> — Режим польоту + невидимка</div>
+        <div class="cmd-line"><b>/az</b> — В Адмін-Зону (до NurBot)</div>
+        <div class="cmd-line"><b>/botadm [NikName]</b> — Адмінка через бота</div>
+        <div class="cmd-line"><b>/sp [ID]</b> — Стежити за гравцем</div>
+        <div class="cmd-line"><b>/spoff</b> — Вийти зі стеження</div>
+        <div class="cmd-line"><b>/jail [ID] [хв] [причина]</b> — Деморган</div>
+        <div class="cmd-line"><b>/unjail [ID]</b> — Випустити</div>
+        <div class="cmd-line"><b>/ban [ID] [дні] [причина]</b> — Бан</div>
+        <div class="cmd-line"><b>/unban [NikName]</b> — Розбан</div>
+      </div>
+      <div class="card">
+        <h4>ШВИДКІ ДІЇ:</h4>
+        <button class="a-btn" style="background:#0284c7;" onclick="toggleFly(); closeModals();">/fly — Вкл/Викл політ (невидимка)</button>
+        <button class="a-btn" style="background:#15803d;" onclick="cmdAz(); closeModals();">/az — В Адмін-Зону</button>
+        <button class="a-btn" onclick="tpCity(); closeModals();">Телепорт в Місто</button>
+        <button class="a-btn" onclick="giveMoney(100000)">+$100,000 на баланс</button>
+        <div id="online-list" style="margin-top:8px; font-size:11px; color:#cbd5e1; border-top:1px solid #334155; padding-top:6px;"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="ban-screen">
+  <h1 style="color:#ef4444; font-size:26px; margin-bottom:10px;">ВАШ АКАУНТ ЗАБЛОКОВАНО</h1>
+  <p id="ban-details" style="font-size:15px; color:#cbd5e1; margin-bottom:20px;"></p>
+  <button class="btn" onclick="unbanSelf()">Зняти бан (Тест)</button>
+</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+function resizeCanvas() {
+  canvas.width = window.innerWidth || 800;
+  canvas.height = window.innerHeight || 450;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+// Швидке завантаження кешу
+let loadPct = 0;
+const loadTimer = setInterval(function() {
+  loadPct += 25;
+  if (loadPct > 100) loadPct = 100;
+  document.getElementById('progress-bar').style.width = loadPct + '%';
+  document.getElementById('loader-text').textContent = 'Розпакування кешу 100.0 МБ та текстур... ' + loadPct + '%';
+  if (loadPct >= 100) {
+    clearInterval(loadTimer);
+    setTdocument.getElementById('loader-screen').style.display = 'none';
+resizeCanvas();
+}, 250);
+}
+}, 200);
+const MAP_W = 3200;
+const MAP_H = 3200;
+const ZONES = {
+city: { name: "Центральне Місто", spawnX: 1150, spawnY: 1150 },
+admin: { name: "Адмін-Зона (/az)", x: 2450, y: 200, w: 550, h: 550, spawnX: 2725, spawnY: 520 },
+demorgan: { name: "ДЕМОРГАН (В'язниця)", x: 200, y: 2450, w: 500, h: 500, spawnX: 450, spawnY: 2700 }
+};
+const nurBot = { name: "NurBot", x: 2725, y: 380, r: 22 };
+let nextServerId = 0;
+const player = {
+id: nextServerId++,
+name: "Nur_Admin",
+x: 1150,
+y: 1150,
+r: 18,
+speed: 5,
+money: 50000,
+hp: 100,
+color: "#f97316",
+isAdmin: false,
+isFlying: false,
+jailTime: 0,
+banned: false
+};
+let playersOnline = [];
+const bannedPlayers = {};
+function spawnBot(name, x, y, color) {
+playersOnline.push({
+id: nextServerId++,
+name: name,
+x: x,
+y: y,
+vx: (Math.random() - 0.5) * 2.5,
+vy: (Math.random() - 0.5) * 2.5,
+color: color,
+hp: 100,
+isAdmin: false,
+jailTime: 0
+});
+}
+spawnBot("Maks_Kiev", 1250, 1100, "#a855f7");
+spawnBot("Artem_Drift", 950, 1300, "#3b82f6");
+spawnBot("Dima_Gang", 1400, 900, "#10b981");
+spawnBot("Sanya_Builder", 1100, 1450, "#ec4899");
+let spectatingId = null;
+const buildings = [
+{ x: 750, y: 720, w: 260, h: 180, color: "#334155", roof: "#475569", label: "МЕРІЯ NUR" },
+{ x: 1320, y: 720, w: 280, h: 190, color: "#1e3a8a", roof: "#2563eb", label: "ПОЛІЦІЯ (НПУ)" },
+{ x: 750, y: 1280, w: 260, h: 180, color: "#7f1d1d", roof: "#991b1b", label: "МІСЬКА ЛІКАРНЯ" },
+{ x: 1320, y: 1280, w: 260, h: 180, color: "#065f46", roof: "#059669", label: "ЦЕНТРАЛЬНИЙ БАНК" },
+{ x: 1780, y: 980, w: 320, h: 240, color: "#4c1d95", roof: "#6d28d9", label: "АВТОСАЛОН GRAND" },
+{ x: 420, y: 980, w: 210, h: 200, color: "#78350f", roof: "#92400e", label: "МАГАЗИН 24/7" }
+];
+const trees = [];
+for (let i = 0; i < 90; i++) {
+trees.push({ x: (i * 373) % MAP_W, y: (i * 521) % MAP_H, r: 18 + (i % 10) });
+}
+function addChat(text, type) {
+const box = document.getElementById('chat-messages');
+const div = document.createElement('div');
+if (type) div.className = type;
+div.textContent = text;
+box.appendChild(div);
+box.scrollTop = box.scrollHeight;
+}
+addChat("Ласкаво просимо на NUR ONLINE RP!", "msg-sys");
+addChat("Натисни 'АДМІН МЕНЮ' зверху праворуч (пароль: 1234)", "msg-sys");
+playersOnline.forEach(function(p) {
+addChat("[Сервер] Гравець " + p.name + " зайшов на сервер [ID: " + p.id + "]", "msg-sys");
+});
+document.getElementById('chat-input').addEventListener('keydown', function(e) {
+if (e.key === 'Enter') sendChat();
+});
+function sendChat() {
+const input = document.getElementById('chat-input');
+const raw = input.value.trim();
+if (!raw) return;
+input.value = "";
+if (raw.startsWith("/")) {
+handleCommand(raw);
+} else {
+addChat(player.name + "[" + player.id + "]: " + raw);
+}
+}
+function toggleFly() {
+if (!player.isAdmin) {
+addChat("[Помилка] Спочатку увійди в АДМІН МЕНЮ (пароль 1234)!", "msg-sys");
+return;
+}
+if (spectatingId !== null) stopSpectate();
+player.isFlying = !player.isFlying;
+if (player.isFlying) {
+addChat("[Admin] Режим польоту (/fly) УВІМКНЕНО! Ви невидимі і летите у 3x швидше.", "msg-admin");
+} else {
+addChat("[Admin] Режим польоту (/fly) ВИМКНЕНО.", "msg-admin");
+}
+}
+function handleCommand(raw) {
+const parts = raw.split(/\s+/);
+const cmd = parts[0].toLowerCase();
+if (!player.isAdmin) {
+addChat("[Помилка] Спочатку увійди в АДМІН МЕНЮ (пароль 1234)!", "msg-sys");
+return;
+}
+if (cmd === "/fly") {
+toggleFly();
+return;
+}
+if (cmd === "/az") {
+cmdAz();
+return;
+}
+if (cmd === "/botadm") {
+const targetNick = parts[1];
+if (!targetNick) {
+addChat("Використання: /botadm [NikName]", "msg-sys");
+return;
+}
+const distToBot = Math.hypot(player.x - nurBot.x, player.y - nurBot.y);
+if (distToBot > 350) {
+addChat("[NurBot] Підійдіть ближче до NurBot в Адмін-Зоні (/az)!", "msg-sys");
+return;
+}
+if (targetNick === player.name) {
+player.isAdmin = true;
+addChat("[NurBot] Права адміністратора підтверджено для " + targetNick + "!", "msg-admin");
+return;
+}
+const target = playersOnline.find(function(p) { return p.name.toLowerCase() === targetNick.toLowerCase(); });
+if (!target) {
+addChat("[NurBot] Гравець з ніком " + targetNick + " не знайдений онлайн!", "msg-sys");
+return;
+}
+target.isAdmin = true;
+target.x = ZONES.admin.spawnX + 60;
+target.y = ZONES.admin.spawnY;
+addChat("[NurBot] Адміністратор " + player.name + " видав АДМІНКУ гравцю " + target.name + " [ID: " + target.id + "]!", "msg-admin");
+return;
+}
+if (cmd === "/sp") {
+const targetId = Number(parts[1]);
+if (isNaN(targetId)) return addChat("Використання: /sp [ID]", "msg-sys");
+if (targetId === player.id) return addChat("[Admin] Не можна стежити за собою!", "msg-sys");
+const target = playersOnline.find(function(p) { return p.id === targetId; });
+if (!target) return addChat("[Admin] Гравець ID " + targetId + " не знайдений!", "msg-sys");
+player.isFlying = false;
+spectatingId = target.id;
+document.getElementById('spec-banner').style.display = "block";
+document.getElementById('spec-info').textContent = "Стеження за: " + target.name + " [ID: " + target.id + "] | HP: " + target.hp;
+addChat("[Admin] Ви почали стеження за " + target.name + " [ID: " + target.id + "]", "msg-admin");
+return;
+}
+if (cmd === "/spoff") {
+stopSpectate();
+return;
+}
+if (cmd === "/jail") {
+const targetId = Number(parts[1]);
+const minutes = Number(parts[2]);
+const reason = parts.slice(3).join(" ");
+if (isNaN(targetId) || isNaN(minutes) || minutes <= 0 || !reason) {
+return addChat("Використання: /jail [ID] [хвилини] [причина]", "msg-sys");
+}
+if (targetId === player.id) {
+player.jailTime = minutes * 60;
+player.x = ZONES.demorgan.spawnX;
+player.y = ZONES.demorgan.spawnY;
+return addChat("Адміністратор " + player.name + " посадив " + player.name + " в деморган на " + minutes + " хв. Причина: " + reason, "msg-punish");
+}
+const target = playersOnline.find(function(p) { return p.id === targetId; });
+if (!target) return addChat("[Admin] Гравець ID " + targetId + " не знайдений!", "msg-sys");
+target.jailTime = minutes * 60;
+target.x = ZONES.demorgan.spawnX + (Math.random() * 100 - 50);
+target.y = ZONES.demorgan.spawnY + (Math.random() * 100 - 50);
+addChat("Адміністратор " + player.name + " посадив " + target.name + "[" + target.id + "] в деморган на " + minutes + " хв. Причина: " + reason, "msg-punish");
+return;
+}
+if (cmd === "/unjail") {
+const targetId = Number(parts[1]);
+if (isNaN(targetId)) return addChat("Використання: /unjail [ID]", "msg-sys");
+if (targetId === player.id) {
+player.jailTime = 0;
+player.x = ZONES.city.spawnX;
+player.y = ZONES.city.spawnY;
+return addChat("Адміністратор " + player.name + " випустив " + player.name + " з деморгану.", "msg-admin");
+}
+const target = playersOnline.find(function(p) { return p.id === targetId; });
+if (!target) return addChat("[Admin] Гравець ID " + targetId + " не знайдений!", "msg-sys");
+target.jailTime = 0;
+target.x = ZONES.city.spawnX;
+target.y = ZONES.city.spawnY;
+addChat("Адміністратор " + player.name + " випустив " + target.name + "[" + target.id + "] з деморгану.", "msg-admin");
+return;
+}
+if (cmd === "/ban") {
+const targetId = Number(parts[1]);
+const days = Number(parts[2]);
+const reason = parts.slice(3).join(" ");
+if (isNaN(targetId) || isNaN(days) || days <= 0 || !reason) {
+return addChat("Використання: /ban [ID] [дні] [причина]", "msg-sys");
+}
+if (targetId === player.id) {
+player.banned = true;
+document.getElementById('ban-details').textContent = "Адмін: " + player.name + " | Термін: " + days + " дн. | Причина: " + reason;
+document.getElementById('ban-screen').style.display = "flex";
+return addChat("Адміністратор " + player.name + " заблокував " + player.name + " на " + days + " дн. Причина: " + reason, "msg-punish");
+}
+const idx = playersOnline.findIndex(function(p) { return p.id === targetId; });
+if (idx === -1) return addChat("[Admin] Гравець ID " + targetId + " не знайдений!", "msg-sys");
+const target = playersOnline[idx];
+bannedPlayers[target.name] = { color: target.color };
+if (spectatingId === target.id) stopSpectate();
+playersOnline.splice(idx, 1);
+addChat("Адміністратор " + player.name + " заблокував " + target.name + "[" + target.id + "] на " + days + " дн. Причина: " + reason, "msg-punish");
+return;
+}
+if (cmd === "/unban") {
+const nick = parts[1];
+if (!nick) return addChat("Використання: /unban [NikName]", "msg-sys");
+if (nick === player.name && player.banned) {
+unbanSelf();
+return addChat("Адміністратор " + player.name + " розблокував " + nick + ".", "msg-admin");
+}
+if (!bannedPlayers[nick]) return addChat("[Admin] Гравець " + nick + " не в бані!", "msg-sys");
+const data = bannedPlayers[nick];
+delete bannedPlayers[nick];
+spawnBot(nick, ZONES.city.spawnX, ZONES.city.spawnY, data.color);
+addChat("Адміністратор " + player.name + " розблокував акаунт " + nick + ".", "msg-admin");
+return;
+}
+addChat("[Сервер] Невідома команда: " + cmd, "msg-sys");
+}
+function cmdAz() {
+if (spectatingId !== null) stopSpectate();
+player.x = ZONES.admin.spawnX;
+player.y = ZONES.admin.spawnY;
+addChat("[Admin] Ви телепортувались в Адмін-Зону (/az). Поруч стоїть NurBot!", "msg-admin");
+}
+function tpCity() {
+if (spectatingId !== null) stopSpectate();
+player.x = ZONES.city.spawnX;
+player.y = ZONES.city.spawnY;
+}
+function stopSpectate() {
+spectatingId = null;
+document.getElementById('spec-banner').style.display = "none";
+addChat("[Admin] Ви вийшли зі стеження (/spoff).", "msg-admin");
+}
+function unbanSelf() {
+player.banned = false;
+document.getElementById('ban-screen').style.display = "none";
+}
+function giveMoney(val) {
+player.money += val;
+document.getElementById('p-money').textContent = "$" + player.money.toLocaleString();
+}
+function openAdminClick() {
+if (!player.isAdmin) {
+document.getElementById('login-modal').style.display = "flex";
+} else {
+showAdminPanel();
+}
+}
+function confirmAdminLogin() {
+const val = document.getElementById('admin-pass-inp').value.trim();
+if (val === "1234") {
+player.isAdmin = true;
+document.getElementById('admin-tag').style.display = "inline";
+closeModals();
+addChat("[Система] Ви авторизувались як Адміністратор 5 рівня!", "msg-admin");
+showAdminPanel();
+} else {
+alert("Невірний пароль! Введіть 1234");
+}
+}
+function showAdminPanel() {
+const list = document.getElementById('online-list');
+let html = "Онлайн гравці:
+• " + player.name + " [ID: " + player.id + "] [ADM]
+";
+playersOnline.forEach(function(p) {
+html += "• " + p.name + " [ID: " + p.id + "] " + (p.isAdmin ? "[ADM] " : "") + (p.jailTime > 0 ? "[JAIL]" : "") + "
+";
+});
+list.innerHTML = html;
+document.getElementById('admin-modal').style.display = "flex";
+}
+function closeModals() {
+document.getElementById('login-modal').style.display = "none";
+document.getElementById('admin-modal').style.display = "none";
+}
+let joyActive = false, joyDX = 0, joyDY = 0;
+const joyBase = document.getElementById('joy-base');
+const joyStick = document.getElementById('joy-stick');
+joyBase.addEventListener('touchstart', function(e) {
+e.preventDefault();
+joyActive = true;
+handleJoy(e.touches[0]);
+}, { passive: false });
+joyBase.addEventListener('touchmove', function(e) {
+e.preventDefault();
+if (joyActive) handleJoy(e.touches[0]);
+}, { passive: false });
+joyBase.addEventListener('touchend', function() {
+joyActive = false;
+joyDX = 0;
+joyDY = 0;
+joyStick.style.transform = "translate(0px, 0px)";
+});
+function handleJoy(touch) {
+const rect = joyBase.getBoundingClientRect();
+const cx = rect.left + rect.width / 2;
+const cy = rect.top + rect.height / 2;
+let dx = touch.clientX - cx;
+let dy = touch.clientY - cy;
+const dist = Math.hypot(dx, dy);
+const maxDist = 38;
+if (dist > maxDist) {
+dx = (dx / dist) * maxDist;
+dy = (dy / dist) * maxDist;
+}
+joyStick.style.transform = "translate(" + dx + "px, " + dy + "px)";
+joyDX = dx / maxDist;
+joyDY = dy / maxDist;
+}
+const keys = {};
+window.addEventListener('keydown', function(e) { keys[e.key.toLowerCase()] = true; });
+window.addEventListener('keyup', function(e) { keys[e.key.toLowerCase()] = false; });
+setInterval(function() {
+if (player.jailTime > 0) {
+player.jailTime--;
+document.getElementById('jail-timer').style.display = "block";
+document.getElementById('jail-timer').textContent = "ДЕМОРГАН: " + Math.ceil(player.jailTime / 60) + " хв (" + player.jailTime + " с)";
+if (player.jailTime === 0) {
+document.getElementById('jail-timer').style.display = "none";
+player.x = ZONES.city.spawnX;
+player.y = ZONES.city.spawnY;
+addChat("[Сервер] Термін у деморгані закінчився!", "msg-sys");
+}
+} else {
+document.getElementById('jail-timer').style.display = "none";
+}
+playersOnline.forEach(function(b) {
+if (b.jailTime > 0) {
+b.jailTime--;
+if (b.jailTime === 0) {
+b.x = ZONES.city.spawnX;
+b.y = ZONES.city.spawnY;
+}
+}
+});
+}, 1000);
+function update() {
+if (spectatingId === null) {
+let dx = joyDX;
+let dy = joyDY;
+if (keys['w'] || keys['arrowup']) dy = -1;
+if (keys['s'] || keys['arrowdown']) dy = 1;
+if (keys['a'] || keys['arrowleft']) dx = -1;
+if (keys['d'] || keys['arrowright']) dx = 1;
+const currentSpeed = player.isFlying ? player.speed * 3 : player.speed;
+player.x += dx * currentSpeed;
+player.y += dy * currentSpeed;
+player.x = Math.max(20, Math.min(MAP_W - 20, player.x));
+player.y = Math.max(20, Math.min(MAP_H - 20, player.y));
+if (player.jailTime > 0 && !player.isFlying) {
+const dm = ZONES.demorgan;
+player.x = Math.max(dm.x + 25, Math.min(dm.x + dm.w - 25, player.x));
+player.y = Math.max(dm.y + 25, Math.min(dm.y + dm.h - 25, player.y));
+}
+}
+playersOnline.forEach(function(b) {
+b.x += b.vx;
+b.y += b.vy;
+if (b.jailTime > 0) {
+const dm = ZONES.demorgan;
+if (b.x < dm.x + 30 || b.x > dm.x + dm.w - 30) b.vx *= -1;
+if (b.y < dm.y + 30 || b.y > dm.y + dm.h - 30) b.vy *= -1;
+} else if (b.isAdmin) {
+const az = ZONES.admin;
+if (b.x < az.x + 40 || b.x > az.x + az.w - 40) b.vx *= -1;
+if (b.y < az.y + 40 || b.y > az.y + az.h - 40) b.vy *= -1;
+} else {
+if (b.x < 650 || b.x > 1950) b.vx *= -1;
+if (b.y < 750 || b.y > 1550) b.vy *= -1;
+}
+});
+let fx = player.x, fy = player.y;
+if (spectatingId !== null) {
+const t = playersOnline.find(function(p) { return p.id === spectatingId; });
+if (t) { fx = t.x; fy = t.y; } else stopSpectate();
+}
+let zName = "Передмістя Nur";
+if (fx > 400 && fx < 2150 && fy > 680 && fy < 1600) zName = "Центральне Місто";
+if (fx >= ZONES.admin.x && fx <= ZONES.admin.x + ZONES.admin.w && fy >= ZONES.admin.y && fy <= ZONES.admin.y + ZONES.admin.h) zName = "АДМІН-ЗОНА (/az)";
+if (fx >= ZONES.demorgan.x && fx <= ZONES.demorgan.x + ZONES.demorgan.w && fy >= ZONES.demorgan.y && fy <= ZONES.demorgan.y + ZONES.demorgan.h) zName = "ДЕМОРГАН";
+if (player.isFlying) zName += " [FLY]";
+document.getElementById('p-zone').textContent = zName;
+}
+function drawGrandNick(x, y, name, id, hp, isAdmin, roleText) {
+ctx.textAlign = "center";
+if (roleText) {
+ctx.font = "bold 10px sans-serif";
+ctx.fillStyle = "#facc15";
+ctx.fillText(roleText, x, y - 44);
+} else if (isAdmin) {
+ctx.font = "bold 10px sans-serif";
+ctx.fillStyle = "#f97316";
+ctx.fillText("АДМІНІСТРАТОР", x, y - 44);
+}
+ctx.font = "bold 13px sans-serif";
+ctx.fillStyle = "#000";
+ctx.fillText(name + " [" + id + "]", x + 1, y - 30);
+ctx.fillStyle = "#ffffff";
+ctx.fillText(name + " [" + id + "]", x, y - 31);
+const barW = 46;
+const barH = 5;
+ctx.fillStyle = "rgba(0,0,0,0.75)";
+ctx.fillRect(x - barW / 2 - 1, y - 25, barW + 2, barH + 2);
+ctx.fillStyle = "#ef4444";
+ctx.fillRect(x - barW / 2, y - 24, barW * (hp / 100), barH);
+}
+function draw() {
+if (canvas.width === 0 || canvas.height === 0) resizeCanvas();
+ctx.clearRect(0, 0, canvas.width, canvas.height);
+let camTargetX = player.x;
+let camTargetY = player.y;
+if (spectatingId !== null) {
+const t = playersOnline.find(function(p) { return p.id === spectatingId; });
+if (t) { camTargetX = t.x; camTargetY = t.y; }
+}
+const camX = camTargetX - canvas.width / 2;
+const camY = camTargetY - canvas.height / 2;
+ctx.save();
+ctx.translate(-camX, -camY);
+ctx.fillStyle = "#1e3a29";
+ctx.fillRect(0, 0, MAP_W, MAP_H);
+ctx.fillStyle = "#334155";
+ctx.fillRect(400, 680, 1750, 920);
+ctx.fillStyle = "#1e293b";
+ctx.fillRect(400, 1020, 1750, 110);
+ctx.fillRect(1110, 680, 110, 920);
+ctx.strokeStyle = "#f8fafc";
+ctx.lineWidth = 3;
+ctx.setLineDash([25, 20]);
+ctx.beginPath(); ctx.moveTo(400, 1075); ctx.lineTo(2150, 1075); ctx.stroke();
+ctx.beginPath(); ctx.moveTo(1165, 680); ctx.lineTo(1165, 1600); ctx.stroke();
+ctx.setLineDash([]);
+trees.forEach(function(tr) {
+if (tr.x > 380 && tr.x < 2170 && tr.y > 660 && tr.y < 1620) return;
+ctx.beginPath();
+ctx.arc(tr.x, tr.y, tr.r, 0, Math.PI * 2);
+ctx.fillStyle = "#14532d";
+ctx.fill();
+ctx.beginPath();
+ctx.arc(tr.x - 4, tr.y - 4, tr.r * 0.6, 0, Math.PI * 2);
+ctx.fillStyle = "#166534";
+ctx.fill();
+});
+buildings.forEach(function(b) {
+ctx.fillStyle = b.color;
+ctx.fillRect(b.x, b.y, b.w, b.h);
+ctx.fillStyle = b.roof;
+ctx.fillRect(b.x + 10, b.y + 10, b.w - 20, b.h - 20);
+ctx.strokeStyle = "#cbd5e1";
+ctx.lineWidth = 2;
+ctx.strokeRect(b.x, b.y, b.w, b.h);
+ctx.fillStyle = "#fff";
+ctx.font = "bold 14px sans-serif";
+ctx.textAlign = "center";
+ctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + 5);
+});
+const az = ZONES.admin;
+ctx.fillStyle = "#1e1b4b";
+ctx.fillRect(az.x, az.y, az.w, az.h);
+ctx.strokeStyle = "#f97316";
+ctx.lineWidth = 6;
+ctx.strokeRect(az.x, az.y, az.w, az.h);
+ctx.fillStyle = "#f97316";
+ctx.font = "bold 20px sans-serif";
+ctx.textAlign = "center";
+ctx.fillText("АДМІН-ЗОНА NUR ONLINE", az.x + az.w / 2, az.y + 40);
+ctx.beginPath();
+ctx.arc(nurBot.x, nurBot.y, nurBot.r, 0, Math.PI * 2);
+ctx.fillStyle = "#facc15";
+ctx.fill();
+ctx.lineWidth = 3;
+ctx.strokeStyle = "#fff";
+ctx.stroke();
+drawGrandNick(nurBot.x, nurBot.y, "NurBot", "BOT", 100, true, "ВИДАЧА АДМІНКИ (/botadm)");
+const dm = ZONES.demorgan;
+ctx.fillStyle = "#292524";
+ctx.fillRect(dm.x, dm.y, dm.w, dm.h);
+ctx.strokeStyle = "#ef4444";
+ctx.lineWidth = 6;
+ctx.strokeRect(dm.x, dm.y, dm.w, dm.h);
+ctx.strokeStyle = "rgba(239, 68, 68, 0.3)";
+ctx.lineWidth = 2;
+for (let gx = dm.x + 30; gx < dm.x + dm.w; gx += 30) {
+ctx.beginPath(); ctx.moveTo(gx, dm.y); ctx.lineTo(gx, dm.y + dm.h); ctx.stroke();
+}
+ctx.fillStyle = "#ef4444";
+ctx.font = "bold 20px sans-serif";
+ctx.textAlign = "center";
+ctx.fillText("ДЕМОРГАН (Зона покарань)", dm.x + dm.w / 2, dm.y + 40);
+playersOnline.forEach(function(b) {
+ctx.beginPath();
+ctx.arc(b.x, b.y, 17, 0, Math.PI * 2);
+ctx.fillStyle = b.color;
+ctx.fill();
+ctx.lineWidth = 2;
+ctx.strokeStyle = "#fff";
+ctx.stroke();
+drawGrandNick(b.x, b.y, b.name, b.id, b.hp, b.isAdmin, b.jailTime > 0 ? "ДЕМОРГАН: " + Math.ceil(b.jailTime / 60) + "хв" : "");
+});
+if (spectatingId === null) {
+ctx.save();
+if (player.isFlying) ctx.globalAlpha = 0.45;
+ctx.beginPath();
+ctx.arc(player.x, player.y, player.r, 0, Math.PI * 2);
+ctx.fillStyle = player.isFlying ? "#38bdf8" : player.color;
+ctx.fill();
+ctx.lineWidth = 3;
+ctx.strokeStyle = "#fff";
+ctx.stroke();
+drawGrandNick(player.x, player.y, player.name, player.id, player.hp, player.isAdmin, player.isFlying ? "FLY MODE (НЕВИДИМКА)" : "");
+ctx.restore();
+}
+ctx.restore();
+const mmW = 135, mmH = 100;
+const mmX = canvas.width - mmW - 15;
+const mmY = canvas.height - mmH - 15;
+ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+ctx.fillRect(mmX, mmY, mmW, mmH);
+ctx.strokeStyle = "#f97316";
+ctx.lineWidth = 2;
+ctx.strokeRect(mmX, mmY, mmW, mmH);
+const sx = mmW / MAP_W, sy = mmH / MAP_H;
+ctx.fillStyle = "#f97316";
+ctx.fillRect(mmX + az.x * sx, mmY + az.y * sy, az.w * sx, az.h * sy);
+ctx.fillStyle = "#ef4444";
+ctx.fillRect(mmX + dm.x * sx, mmY + dm.y * sy, dm.w * sx, dm.h * sy);
+ctx.fillStyle = "#4ade80";
+ctx.beginPath();
+ctx.arc(mmX + camTargetX * sx, mmY + camTargetY * sy, 3.5, 0, Math.PI * 2);
+ctx.fill();
+}
+function loop() {
+update();
+draw();
+requestAnimationFrame(loop);
+}
+loop();imeout(function() {
